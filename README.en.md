@@ -55,8 +55,9 @@ Click the menu bar icon:
 | Layout list | Switches to the chosen layout. The current one is check-marked |
 | Доступ к клавишам | Whether the Input Monitoring permission is granted |
 | Разрешить… | Only shown without access: requests the permission and opens the right System Settings pane |
+| Защищённый ввод | Shown while secure input is on somewhere in the system — a password field in focus, for instance. The shortcut does not work meanwhile |
 | Индикатор у курсора | Turns the pointer badge on and off |
-| Сочетание клавиш | Records a new shortcut. Press and release it; Esc cancels |
+| Сочетание клавиш | Records a new shortcut. Press and release it; Esc cancels. Unavailable while the app gets no keyboard events |
 | Запускать при входе | Launch at login. On from the first launch |
 | Завершить ShiftSwitch | Quit |
 
@@ -64,6 +65,7 @@ Click the menu bar icon:
 
 - A shortcut needs at least two modifiers: a lone ⌘ or ⇧ is pressed far too often to switch layouts.
 - Combinations with a regular key — ⌃Space, ⌥Space — macOS binds on its own: System Settings → Keyboard → Keyboard Shortcuts → Input Sources.
+- While secure input is on somewhere in the system — a password field in focus, for instance — macOS withholds keyboard events from event taps, so the shortcut does nothing. The menu reports it with the “Защищённый ввод” line.
 - Left and right modifiers are not told apart.
 - Caps Lock is not supported as a shortcut.
 - The interface is in Russian only.
@@ -92,6 +94,10 @@ Click the menu bar icon:
 ./scripts/release.sh          # the same plus dist/ShiftSwitch-<version>-macOS.zip
 swift scripts/make-icon.swift # redraw the icon into Resources/
 ```
+
+`ShiftSwitch.app/Contents/MacOS/ShiftSwitch --next` switches the layout once and exits — a way to try switching without the event tap or its permission.
+
+The archive in a release is built on GitHub and differs from a local one byte for byte: every build gets its own `SHA256SUMS.txt`, and each file covers only its own archive.
 
 | File | Responsibility |
 | --- | --- |

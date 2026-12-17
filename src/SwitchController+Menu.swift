@@ -13,10 +13,13 @@ extension SwitchController: NSMenuDelegate {
         refreshStatusBar()
     }
 
-    /// The language code, with a warning sign as long as the shortcut cannot work for lack of permission.
+    /// The language code, with a warning sign for as long as macOS keeps the app from the keyboard.
     func refreshStatusBar() {
+        let state = access
+        if state != shownAccess { logger.info("keyboard access: \(state.logName, privacy: .public)") }
+        shownAccess = state
         let code = InputSources.current()?.code ?? "…"
-        statusItem?.button?.title = CGPreflightListenEventAccess() ? code : "\(code) ⚠︎"
+        statusItem?.button?.title = state == .noPermission ? "\(code) ⚠︎" : code
     }
 
     // The menu is rebuilt every time it opens, so the checkmarks always match the current state.
@@ -34,13 +37,16 @@ extension SwitchController: NSMenuDelegate {
 
         menu.addItem(.separator())
 
-        let hasAccess = CGPreflightListenEventAccess()
-        let accessItem = NSMenuItem(title: hasAccess ? "Доступ к клавишам: есть" : "Доступ к клавишам: нет", action: nil, keyEquivalent: "")
-        menu.addItem(accessItem)
-        if !hasAccess {
+        switch access {
+        case .listening:
+            menu.addItem(infoItem("Доступ к клавишам: есть"))
+        case .noPermission:
+            menu.addItem(infoItem("Доступ к клавишам: нет"))
             let allowItem = NSMenuItem(title: "Разрешить…", action: #selector(requestAccess), keyEquivalent: "")
             allowItem.target = self
             menu.addItem(allowItem)
+        case .secureInput:
+            menu.addItem(infoItem("Защищённый ввод: сочетание временно не работает"))
         }
 
         menu.addItem(.separator())
@@ -50,7 +56,7 @@ extension SwitchController: NSMenuDelegate {
         badgeItem.state = settings.showsBadge ? .on : .off
         menu.addItem(badgeItem)
 
-        let shortcutTitle = isRecording ? "Отменить выбор сочетания" : "Сочетание клавиш:  \(settings.shortcut.symbol)"
+        let shortcutTitle = isRecording ? "Отменить выбор сочетания" : "Сочетание клавиш: \(settings.shortcut.symbol)"
         let shortcutItem = NSMenuItem(title: shortcutTitle, action: #selector(changeShortcut), keyEquivalent: "")
         shortcutItem.target = self
         menu.addItem(shortcutItem)
@@ -65,6 +71,13 @@ extension SwitchController: NSMenuDelegate {
         let quitItem = NSMenuItem(title: "Завершить ShiftSwitch", action: #selector(quit), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
+
+        refreshStatusBar()
+    }
+
+    /// A line of text without an action; the menu greys such items out on its own.
+    private func infoItem(_ title: String) -> NSMenuItem {
+        NSMenuItem(title: title, action: nil, keyEquivalent: "")
     }
 
     @objc func selectLayout(_ sender: NSMenuItem) {
@@ -92,6 +105,8 @@ extension SwitchController: NSMenuDelegate {
     }
 
     @objc func toggleLaunchAtLogin() {
+        settings.launchAtLoginDecided = true   // the user has spoken; the app will not decide for them again
+        settings.save()
         setLaunchAtLogin(!launchesAtLogin)
     }
 
@@ -103,7 +118,9 @@ extension SwitchController: NSMenuDelegate {
 
     var launchesAtLogin: Bool { SMAppService.mainApp.status == .enabled }
 
-    func setLaunchAtLogin(_ enabled: Bool) {
+    /// Returns false if macOS refused, with the reason in the log.
+    @discardableResult
+    func setLaunchAtLogin(_ enabled: Bool) -> Bool {
         do {
             if enabled {
                 try SMAppService.mainApp.register()
@@ -112,8 +129,30 @@ extension SwitchController: NSMenuDelegate {
             }
         } catch {
             logger.error("could not turn launch at login \(enabled ? "on" : "off", privacy: .public): \(error.localizedDescription, privacy: .public)")
+            return false
         }
         logger.info("launch at login status: \(SMAppService.mainApp.status.logName, privacy: .public)")
+        return true
+    }
+}
+
+extension SwitchController: NSMenuItemValidation {
+    // Recording needs the keyboard events themselves: without them the hint would never go away.
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(changeShortcut): isRecording || access == .listening
+        default: true
+        }
+    }
+}
+
+extension AccessState {
+    var logName: String {
+        switch self {
+        case .listening: "listening"
+        case .noPermission: "blocked (no permission or no event tap)"
+        case .secureInput: "secure input is on"
+        }
     }
 }
 

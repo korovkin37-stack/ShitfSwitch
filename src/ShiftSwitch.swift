@@ -1,8 +1,17 @@
 import AppKit
 import Carbon
 import os
+import ServiceManagement
 
 let logger = Logger(subsystem: "com.vinnineo.ShiftSwitch", category: "app")
+
+/// Whether the shortcut can work right now, and if not, what is in the way.
+enum AccessState: Equatable {
+    case listening
+    case noPermission
+    /// A password field or the like has focus: macOS withholds keyboard events from event taps.
+    case secureInput
+}
 
 @main
 struct ShiftSwitchMain {
@@ -41,7 +50,10 @@ final class SwitchController: NSObject {
     var statusItem: NSStatusItem?
     var eventTap: CFMachPort?
     var retryTimer: Timer?
+    private var accessTimer: Timer?
     private var layoutObserver: NSObjectProtocol?
+    /// The access state the status item was last drawn for.
+    var shownAccess: AccessState?
 
     override init() {
         settings = Settings.load()
@@ -51,10 +63,20 @@ final class SwitchController: NSObject {
 
     var isRecording: Bool { recorder != nil }
 
+    var access: AccessState {
+        let tapIsUp = eventTap.map { CGEvent.tapIsEnabled(tap: $0) } ?? false
+        guard CGPreflightListenEventAccess(), tapIsUp else { return .noPermission }
+        return IsSecureEventInputEnabled() ? .secureInput : .listening
+    }
+
     func start() {
         setUpStatusBar()
         observeLayoutChanges()
         enableLaunchAtLoginOnce()
+        // Nothing tells us when the permission is taken away or macOS switches the tap off.
+        accessTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
+            MainActor.assumeIsolated { self.checkAccess() }
+        }
 
         if installEventTap() { return }
 
@@ -113,8 +135,8 @@ final class SwitchController: NSObject {
 
     private func finishRecording(_ outcome: ShortcutRecorder.Outcome) {
         recorder = nil
-        tracker = ComboTracker(shortcut: settings.shortcut)
         guard case .recorded(let shortcut) = outcome else {
+            tracker = ComboTracker(shortcut: settings.shortcut)
             badge.dismiss()
             return
         }
@@ -129,10 +151,16 @@ final class SwitchController: NSObject {
 
     /// The app starts with the Mac from the first launch on, unless the user turns it off in the menu.
     private func enableLaunchAtLoginOnce() {
-        guard !settings.didEnableLaunchAtLogin else { return }
-        settings.didEnableLaunchAtLogin = true
+        guard !settings.launchAtLoginDecided else { return }
+        switch SMAppService.mainApp.status {
+        case .enabled, .requiresApproval:
+            break   // already registered, nothing left to ask macOS for
+        default:
+            // Only remembered once macOS has accepted it, so that a failed attempt is retried next launch.
+            guard setLaunchAtLogin(true) else { return }
+        }
+        settings.launchAtLoginDecided = true
         settings.save()
-        setLaunchAtLogin(true)
     }
 
     // MARK: - Event tap
@@ -172,7 +200,7 @@ final class SwitchController: NSObject {
     private func handle(_ type: CGEventType, event: CGEvent) {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
-            if let eventTap { CGEvent.tapEnable(tap: eventTap, enable: true) }
+            checkAccess()
         case .flagsChanged:
             let state = ModifierState(flags: event.flags)
             if isRecording {
@@ -181,17 +209,28 @@ final class SwitchController: NSObject {
                 switchLayout()
             }
         case .keyDown:
-            let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
-            if isRecording {
-                if let outcome = recorder?.keyDown(keyCode: keyCode), outcome != .waiting { finishRecording(outcome) }
-            } else {
+            guard isRecording else {
                 tracker.interrupt()
                 badge.dismiss()
+                return
             }
+            // The only key whose code the app ever looks at is Esc, and only while recording.
+            let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+            if let outcome = recorder?.keyDown(keyCode: keyCode), outcome != .waiting { finishRecording(outcome) }
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
             tracker.interrupt()
         default:
             break
         }
+    }
+
+    /// Switches a tap that macOS turned off back on and keeps the warning sign in the menu bar honest.
+    private func checkAccess() {
+        if let eventTap, !CGEvent.tapIsEnabled(tap: eventTap) {
+            logger.error("event tap was switched off — switching it back on")
+            CGEvent.tapEnable(tap: eventTap, enable: true)
+        }
+        guard shownAccess != access else { return }
+        refreshStatusBar()
     }
 }

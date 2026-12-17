@@ -2,6 +2,7 @@
 build/
 dist/
 ShiftSwitch.app/
+Resources/AppIcon.iconset/
 
 # macOS
 .DS_Store

@@ -35,12 +35,11 @@ enum InputSources {
         let layouts = keyboardLayouts()
         guard layouts.count > 1 else { return nil }
 
-        let currentID = current()?.id
-        let index = layouts.firstIndex { $0.id == currentID } ?? -1
+        let current = current()
+        let index = layouts.firstIndex { $0.id == current?.id } ?? -1
         let next = layouts[(index + 1) % layouts.count]
-        let from = current()?.name ?? "?"
         select(next)
-        return Change(from: from, to: next.name)
+        return Change(from: current?.name ?? "?", to: next.name)
     }
 
     static func select(_ layout: Layout) {

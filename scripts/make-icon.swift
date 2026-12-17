@@ -81,10 +81,10 @@ iconutil.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
 iconutil.arguments = ["-c", "icns", iconset.path, "-o", resources.appendingPathComponent("AppIcon.icns").path]
 try iconutil.run()
 iconutil.waitUntilExit()
-try FileManager.default.removeItem(at: iconset)
-
 guard iconutil.terminationStatus == 0 else {
-    print("iconutil failed with status \(iconutil.terminationStatus)")
+    // The iconset stays behind for inspection; .gitignore keeps it out of the repository.
+    print("iconutil failed with status \(iconutil.terminationStatus); the iconset is left in \(iconset.path)")
     exit(1)
 }
+try FileManager.default.removeItem(at: iconset)
 print("Wrote \(resources.path)/AppIcon.icns and AppIcon.png")

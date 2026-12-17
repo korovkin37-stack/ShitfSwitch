@@ -30,6 +30,7 @@ lipo -create build/ShiftSwitch-arm64 build/ShiftSwitch-x86_64 -output "$APP/Cont
 cp Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 codesign --force --sign - -r="designated => identifier com.vinnineo.ShiftSwitch" "$APP"
+codesign --verify --strict --verbose=1 "$APP"
 # A rebuilt bundle is a stranger to LaunchServices until it is re-registered, and an unknown bundle
 # gets no permission prompt.
 "$LSREGISTER" -f "$APP"
