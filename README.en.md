@@ -1,0 +1,110 @@
+# ShiftSwitch
+
+<img src="Resources/AppIcon.png" width="144" alt="ShiftSwitch icon" align="right" />
+
+**Switch keyboard layouts in macOS with a modifier-only shortcut, such as ⇧⌘.**
+
+[По-русски](README.md)
+
+macOS won't let you bind layout switching to modifiers alone: in System Settings, ⌘, ⇧, ⌥ and ⌃ always need a regular key to go with them. ShiftSwitch lifts the restriction: it watches the modifier keys and switches the layout when you press and release the shortcut of your choice.
+
+## Features
+
+- **Any combination of modifiers.** ⇧⌘ by default. Record your own of two or more keys in the menu — ⌥⇧, ⌃⇧, ⌃⌥⌘ — simply by pressing and releasing it.
+- **Stays out of the way of real shortcuts.** The switch fires on release, and only if nothing else was touched while the keys were down. ⇧⌘3, ⇧⌘Z and ⌃⇧Tab keep working.
+- **Menu bar.** The icon shows the current language — EN, RU… Everything else lives in its menu.
+- **Cursor badge.** A small pill with the layout name appears next to the pointer for a second. Can be turned off in the menu.
+- **Launch at login.** The app registers itself as a login item on first launch; the same menu turns it off.
+- **Sends nothing.** No networking, no keystroke logging — see “Privacy”.
+
+## Install
+
+Requires macOS 13 Ventura or later. The build is universal — Apple Silicon and Intel. Tested on macOS 27.
+
+### Prebuilt
+
+1. Download `ShiftSwitch-<version>-macOS.zip` from [Releases](../../releases) and unpack it.
+2. Move `ShiftSwitch.app` to the Applications folder. Leave it there afterwards: the login item remembers the path.
+3. The app is signed ad-hoc, with no developer certificate, so macOS cannot verify it and blocks the first launch. Allow it in either of these ways:
+   - open the app once, then **System Settings → Privacy & Security → “Open Anyway”**;
+   - or strip the download attribute in Terminal:
+     ```sh
+     xattr -dr com.apple.quarantine /Applications/ShiftSwitch.app
+     ```
+   On macOS 13–14, right-clicking the app → “Open” works too.
+4. The app asks for access to keystrokes. Click “Open System Settings” and enable ShiftSwitch under **Input Monitoring**. If macOS offers to quit and reopen the app, agree.
+5. Press and release ⇧⌘ — the layout switches. Until access is granted, the menu bar icon carries a ⚠ and the menu offers “Разрешить…” (“Allow…”).
+
+### From source
+
+You need the Xcode command line tools (`xcode-select --install`). Clone the repository and run, inside its folder:
+
+```sh
+./build.sh
+open ShiftSwitch.app
+```
+
+`build.sh` runs the logic tests, builds `ShiftSwitch.app` next to itself, signs it (ad-hoc) and registers it with the system. Step 4 above is still needed.
+
+## The menu
+
+Click the menu bar icon:
+
+| Item | What it does |
+| --- | --- |
+| Layout list | Switches to the chosen layout. The current one is check-marked |
+| Доступ к клавишам | Whether the Input Monitoring permission is granted |
+| Разрешить… | Only shown without access: requests the permission and opens the right System Settings pane |
+| Индикатор у курсора | Turns the pointer badge on and off |
+| Сочетание клавиш | Records a new shortcut. Press and release it; Esc cancels |
+| Запускать при входе | Launch at login. On from the first launch |
+| Завершить ShiftSwitch | Quit |
+
+## Limitations
+
+- A shortcut needs at least two modifiers: a lone ⌘ or ⇧ is pressed far too often to switch layouts.
+- Combinations with a regular key — ⌃Space, ⌥Space — macOS binds on its own: System Settings → Keyboard → Keyboard Shortcuts → Input Sources.
+- Left and right modifiers are not told apart.
+- Caps Lock is not supported as a shortcut.
+- The interface is in Russian only.
+
+## How it works
+
+- A listen-only `CGEventTap` watches the keyboard: the app sees the events but neither changes nor swallows them.
+- The shortcut counts as “pressed on its own” when all of its keys were pressed and released with no other key, mouse button or modifier touched in between.
+- The layout is switched through the system `TIS` API. The menu bar icon follows a system notification, so it tracks every way of switching.
+- macOS ties the Input Monitoring permission to the app identifier pinned in the signature, so an update never asks for it again.
+
+## Privacy
+
+- The tap hands the app the state of the modifier keys only. The code of a regular key is read solely to recognise Esc while a new shortcut is being recorded.
+- Keystrokes are never stored or sent anywhere. The app has no networking code.
+- Layout names and a few status lines go to the unified log:
+  ```sh
+  /usr/bin/log stream --info --predicate 'subsystem == "com.vinnineo.ShiftSwitch"'
+  ```
+- The settings — the shortcut and the badge — live in `~/Library/Preferences/com.vinnineo.ShiftSwitch.plist`.
+
+## Development
+
+```sh
+./build.sh                    # logic tests and the ShiftSwitch.app build
+./scripts/release.sh          # the same plus dist/ShiftSwitch-<version>-macOS.zip
+swift scripts/make-icon.swift # redraw the icon into Resources/
+```
+
+| File | Responsibility |
+| --- | --- |
+| `src/ComboTracker.swift` | Shortcut and recorder logic. No AppKit, covered by tests |
+| `src/ShiftSwitch.swift` | Entry point, event tap, layout switching |
+| `src/SwitchController+Menu.swift` | Menu bar icon, menu, launch at login |
+| `src/LayoutBadge.swift` | The cursor badge |
+| `src/InputSources.swift` | Layout list and switching through TIS |
+| `src/Settings.swift` | Settings |
+| `tests/main.swift` | Logic tests |
+
+The version lives in `Info.plist`. To cut a release, update it and `CHANGELOG.md`, then push a `v<version>` tag: GitHub Actions builds the archive and creates the release.
+
+## License
+
+[MIT](LICENSE)

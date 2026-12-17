@@ -1,0 +1,7 @@
+# Build output
+build/
+dist/
+ShiftSwitch.app/
+
+# macOS
+.DS_Store
