@@ -103,7 +103,7 @@ swift scripts/make-icon.swift # перерисовать иконку в Resourc
 | `src/Settings.swift` | Настройки |
 | `tests/main.swift` | Тесты логики |
 
-Версия живёт в `Info.plist`. Чтобы выпустить релиз, обновите её и `CHANGELOG.md`, затем поставьте тег `v<версия>`: GitHub Actions соберёт архив и создаст релиз.
+Версия живёт в `Info.plist`. Чтобы выпустить релиз, обновите её и `CHANGELOG.md`, затем поставьте тег `v<версия>` или запустите схему Release вручную — **Actions → Release → Run workflow**. GitHub Actions соберёт архив, создаст тег (если его ещё нет) и релиз с ним.
 
 ## Лицензия
 

@@ -103,7 +103,7 @@ swift scripts/make-icon.swift # redraw the icon into Resources/
 | `src/Settings.swift` | Settings |
 | `tests/main.swift` | Logic tests |
 
-The version lives in `Info.plist`. To cut a release, update it and `CHANGELOG.md`, then push a `v<version>` tag: GitHub Actions builds the archive and creates the release.
+The version lives in `Info.plist`. To cut a release, update it and `CHANGELOG.md`, then either push a `v<version>` tag or start the Release workflow by hand — **Actions → Release → Run workflow**. GitHub Actions builds the archive, creates the tag if it is missing, and publishes a release with both.
 
 ## License
 

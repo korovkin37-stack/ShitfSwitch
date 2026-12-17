@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -13,18 +14,33 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0    # the tag handling below needs the existing tags
       - name: Build the archive
         run: ./scripts/release.sh
-      - name: Check that the tag matches the app version
-        run: |
-          version="$(scripts/version.sh)"
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match version $version in Info.plist" >&2
-            exit 1
-          fi
-      - name: Publish
+      - name: Tag and publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS.txt \
-            --title "ShiftSwitch $GITHUB_REF_NAME" --generate-notes
+          version="$(scripts/version.sh)"
+          tag="v$version"
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "$tag" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match version $version in Info.plist" >&2
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            if [ "$(git rev-parse "$tag^{commit}")" != "$(git rev-parse HEAD)" ]; then
+              echo "Tag $tag already points at another commit — bump the version in Info.plist" >&2
+              exit 1
+            fi
+          else
+            # Started by hand from the Actions tab: the workflow tags the release itself.
+            git tag "$tag"
+            git push origin "$tag"
+          fi
+          # A release made on the website before the workflow ran gets the archive added to it.
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/*.zip dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "$tag" dist/*.zip dist/SHA256SUMS.txt --title "ShiftSwitch $tag" --generate-notes
+          fi
