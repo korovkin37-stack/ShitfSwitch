@@ -15,7 +15,8 @@ macOS won't let you bind layout switching to modifiers alone: in System Settings
 - **Menu bar.** The icon shows the current language — EN, RU… Everything else lives in its menu.
 - **Cursor badge.** A small pill with the layout name appears next to the pointer for a second. Can be turned off in the menu.
 - **Launch at login.** The app registers itself as a login item on first launch; the same menu turns it off.
-- **Sends nothing.** No networking, no keystroke logging — see “Privacy”.
+- **Updates from GitHub.** The “Обновление…” item in the menu checks the newest release and installs it itself; once a day the check runs silently.
+- **Sends nothing.** No keystroke logging; networking is only for update checks — see “Privacy”.
 
 ## Install
 
@@ -59,7 +60,20 @@ Click the menu bar icon:
 | Индикатор у курсора | Turns the pointer badge on and off |
 | Сочетание клавиш | Records a new shortcut. Press and release it; Esc cancels. Unavailable while the app gets no keyboard events |
 | Запускать при входе | Launch at login. On from the first launch |
+| Обновление… | Checks the newest release on GitHub and offers to install it |
 | Завершить ShiftSwitch | Quit |
+
+## Updates
+
+- The menu has an “Обновление…” item: it asks the GitHub API for the newest release and, when it is newer than the installed version, offers to install it. At launch the check runs silently, at most once a day; when an update is out, the item turns into “Установить ShiftSwitch <version>…”.
+- Installing: the release archive is downloaded, unpacked into a temporary folder and replaces the running bundle, after which the app relaunches. The bundle path and identifier do not change, so the Input Monitoring permission and the login item survive the update.
+- Installing begins only once you confirm it in the dialog; the check itself downloads nothing.
+- Before anything is replaced, the downloaded bundle's signature is checked: it has to be intact and to carry the app's identifier. A damaged or foreign archive is refused and the installed app stays as it was.
+- The previous version is hidden in a folder next to the new one and put back by itself if the new one does not start.
+- Links from the GitHub response are followed only on GitHub's own domains.
+- What the check does not prove is who built the update: the app is signed ad-hoc, with no developer certificate. Trust stays with the GitHub account the release comes from.
+- An archive downloaded through the API gets no quarantine attribute — no Gatekeeper window appears.
+- `ShiftSwitch --check-updates` prints the installed and the newest version and exits — a way to check without the menu.
 
 ## Limitations
 
@@ -80,11 +94,12 @@ Click the menu bar icon:
 ## Privacy
 
 - The tap hands the app the state of the modifier keys only. The code of a regular key is read solely to recognise Esc while a new shortcut is being recorded.
-- Keystrokes are never stored or sent anywhere. The app has no networking code.
+- Keystrokes are never stored or sent anywhere. Networking is only for updates: a GitHub API request for the newest release — at launch, at most once a day, and it cannot be turned off yet — and the archive download when you agree to an update. A public address, no authorization; as with any request, GitHub sees the IP address.
 - Layout names and a few status lines go to the unified log:
   ```sh
   /usr/bin/log stream --info --predicate 'subsystem == "com.vinnineo.ShiftSwitch"'
   ```
+  Without `--info` neither `log stream` nor `log show` displays them — the lines are logged at info level.
 - The settings — the shortcut and the badge — live in `~/Library/Preferences/com.vinnineo.ShiftSwitch.plist`.
 
 ## Development
@@ -97,6 +112,8 @@ swift scripts/make-icon.swift # redraw the icon into Resources/
 
 `ShiftSwitch.app/Contents/MacOS/ShiftSwitch --next` switches the layout once and exits — a way to try switching without the event tap or its permission.
 
+`ShiftSwitch.app/Contents/MacOS/ShiftSwitch --check-updates` prints the installed and the newest version and exits — an update check without the menu.
+
 The archive in a release is built on GitHub and differs from a local one byte for byte: every build gets its own `SHA256SUMS.txt`, and each file covers only its own archive.
 
 | File | Responsibility |
@@ -107,6 +124,7 @@ The archive in a release is built on GitHub and differs from a local one byte fo
 | `src/LayoutBadge.swift` | The cursor badge |
 | `src/InputSources.swift` | Layout list and switching through TIS |
 | `src/Settings.swift` | Settings |
+| `src/UpdateChecker.swift` | Update checks against GitHub and installation |
 | `tests/main.swift` | Logic tests |
 
 The version lives in `Info.plist`. To cut a release, update it and `CHANGELOG.md`, then either push a `v<version>` tag or start the Release workflow by hand — **Actions → Release → Run workflow**. GitHub Actions builds the archive, creates the tag if it is missing, and publishes a release with both.

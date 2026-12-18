@@ -1,6 +1,9 @@
 import AppKit
 import ServiceManagement
 
+/// When the last update check ran; throttles the silent one to at most once a day.
+private let lastUpdateCheckKey = "lastUpdateCheck"
+
 /// The menu bar item: the current layout as its language code, plus a menu to switch layouts
 /// and change the settings.
 extension SwitchController: NSMenuDelegate {
@@ -16,7 +19,10 @@ extension SwitchController: NSMenuDelegate {
     /// The language code, with a warning sign for as long as macOS keeps the app from the keyboard.
     func refreshStatusBar() {
         let state = access
-        if state != shownAccess { logger.info("keyboard access: \(state.logName, privacy: .public)") }
+        // The first observation only sets the baseline — logging it would cry "blocked" on every launch.
+        if let shownAccess, state != shownAccess {
+            logger.info("keyboard access: \(state.logName, privacy: .public)")
+        }
         shownAccess = state
         let code = InputSources.current()?.code ?? "…"
         statusItem?.button?.title = state == .noPermission ? "\(code) ⚠︎" : code
@@ -66,6 +72,11 @@ extension SwitchController: NSMenuDelegate {
         loginItem.state = launchesAtLogin ? .on : .off
         menu.addItem(loginItem)
 
+        let updateTitle = pendingUpdate.map { "Установить ShiftSwitch \($0.version)…" } ?? "Обновление…"
+        let updateItem = NSMenuItem(title: updateTitle, action: #selector(checkForUpdates), keyEquivalent: "")
+        updateItem.target = self
+        menu.addItem(updateItem)
+
         menu.addItem(.separator())
 
         let quitItem = NSMenuItem(title: "Завершить ShiftSwitch", action: #selector(quit), keyEquivalent: "q")
@@ -112,6 +123,112 @@ extension SwitchController: NSMenuDelegate {
 
     @objc func quit() {
         NSApplication.shared.terminate(nil)
+    }
+
+    // MARK: - Updates from GitHub releases
+
+    @objc func checkForUpdates() {
+        guard !checkingForUpdates else { return }
+        checkingForUpdates = true
+        Task.detached { [weak self] in
+            let result = Result { try UpdateChecker.latestRelease() }
+            guard let self else { return }
+            await MainActor.run { self.updateCheckFinished(result, announce: true) }
+        }
+    }
+
+    /// The silent check at launch: at most once a day, and only when it finds something newer
+    /// does the menu item change.
+    func checkForUpdatesIfNeeded() {
+        let last = UserDefaults.standard.double(forKey: lastUpdateCheckKey)
+        guard Date().timeIntervalSince1970 - last > 24 * 60 * 60 else { return }
+        Task.detached { [weak self] in
+            let result = Result { try UpdateChecker.latestRelease() }
+            guard let self else { return }
+            await MainActor.run { self.updateCheckFinished(result, announce: false) }
+        }
+    }
+
+    @MainActor
+    private func updateCheckFinished(_ result: Result<GitHubRelease, Error>, announce: Bool) {
+        checkingForUpdates = false
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastUpdateCheckKey)
+        switch result {
+        case .failure(let error):
+            logger.error("update check failed: \(error.localizedDescription, privacy: .public)")
+            if announce { showInfoAlert(title: "ShiftSwitch не смог проверить обновления", body: error.localizedDescription) }
+        case .success(let release):
+            guard UpdateChecker.isNewer(release.version, than: UpdateChecker.currentVersion) else {
+                pendingUpdate = nil
+                if announce { showInfoAlert(title: "ShiftSwitch \(UpdateChecker.currentVersion) — последний релиз \(release.tag)", body: "Новее не найдено.") }
+                return
+            }
+            pendingUpdate = release
+            logger.info("update available: \(release.version, privacy: .public)")
+            if announce { offerInstall(release) }
+        }
+    }
+
+    private func offerInstall(_ release: GitHubRelease) {
+        let alert = NSAlert()
+        alert.messageText = "ShiftSwitch \(release.version)"
+        alert.informativeText = "Установлена версия \(UpdateChecker.currentVersion). Доступно обновление."
+        alert.addButton(withTitle: "Установить и перезапустить")
+        alert.addButton(withTitle: "Открыть страницу релиза")
+        alert.addButton(withTitle: "Не сейчас")
+        switch runAlert(alert) {
+        case .alertFirstButtonReturn:
+            installUpdate(release)
+        case .alertSecondButtonReturn:
+            NSWorkspace.shared.open(release.pageURL)
+        default:
+            break
+        }
+    }
+
+    /// Downloads the release archive, swaps the bundles and relaunches. The helper shell has to
+    /// open the new copy after this one exits, or the singleton guard in main() shuts it down; it
+    /// also puts the previous version back if the new one does not come up.
+    private func installUpdate(_ release: GitHubRelease) {
+        Task.detached { [weak self] in
+            guard let self else { return }
+            do {
+                let backup = try UpdateInstaller.install(release)
+                let script = try UpdateInstaller.relaunchScript(app: Bundle.main.bundleURL, backup: backup)
+                let helper = Process()
+                helper.executableURL = URL(fileURLWithPath: "/bin/sh")
+                helper.arguments = ["-c", script]
+                try helper.run()
+                await MainActor.run { NSApp.terminate(nil) }
+            } catch {
+                logger.error("update install failed: \(error.localizedDescription, privacy: .public)")
+                await MainActor.run {
+                    self.showInfoAlert(title: "Не удалось установить ShiftSwitch \(release.version)", body: error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func showInfoAlert(title: String, body: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = body
+        alert.addButton(withTitle: "OK")
+        runAlert(alert)
+    }
+
+    /// A menu bar app is rarely the frontmost one when it has something to say: bring the dialog
+    /// forward, and hand the focus back once it is answered.
+    @discardableResult
+    private func runAlert(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        if #available(macOS 14.0, *) {
+            NSApp.activate()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        let answer = alert.runModal()
+        NSApp.deactivate()
+        return answer
     }
 
     // MARK: - Launch at login

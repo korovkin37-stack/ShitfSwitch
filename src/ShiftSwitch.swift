@@ -23,6 +23,21 @@ struct ShiftSwitchMain {
             return
         }
 
+        // `ShiftSwitch --check-updates` prints the installed and the newest version and exits.
+        if CommandLine.arguments.contains("--check-updates") {
+            let installed = UpdateChecker.currentVersion
+            do {
+                let release = try UpdateChecker.latestRelease()
+                let verdict = UpdateChecker.isNewer(release.version, than: installed) ? "update available" : "up to date"
+                print("Installed \(installed), latest \(release.tag) — \(verdict)")
+                if let archive = release.archiveURL { print("Archive: \(archive)") }
+            } catch {
+                print("Update check failed: \(error.localizedDescription)")
+                exit(1)
+            }
+            return
+        }
+
         // A second copy of the app would switch the layout a second time.
         let bundleID = Bundle.main.bundleIdentifier ?? ""
         let siblings = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
@@ -54,6 +69,10 @@ final class SwitchController: NSObject {
     private var layoutObserver: NSObjectProtocol?
     /// The access state the status item was last drawn for.
     var shownAccess: AccessState?
+    /// The newest GitHub release, once a check has found one newer than the installed version.
+    var pendingUpdate: GitHubRelease?
+    /// True while an update check is in flight.
+    var checkingForUpdates = false
 
     override init() {
         settings = Settings.load()
@@ -77,6 +96,7 @@ final class SwitchController: NSObject {
         accessTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
             MainActor.assumeIsolated { self.checkAccess() }
         }
+        checkForUpdatesIfNeeded()
 
         if installEventTap() { return }
 

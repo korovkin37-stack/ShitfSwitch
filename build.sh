@@ -17,10 +17,6 @@ LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Versions/A/Framewor
 rm -rf "$APP" build
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" build
 
-echo "Running ComboTracker tests…"
-swiftc src/ComboTracker.swift tests/main.swift -o build/ComboTrackerTests
-build/ComboTrackerTests
-
 echo "Compiling…"
 # One universal binary: Apple Silicon and Intel from the same source.
 for ARCH in arm64 x86_64; do
@@ -34,5 +30,10 @@ codesign --verify --strict --verbose=1 "$APP"
 # A rebuilt bundle is a stranger to LaunchServices until it is re-registered, and an unknown bundle
 # gets no permission prompt.
 "$LSREGISTER" -f "$APP"
+
+echo "Running tests…"
+# The updater tests install onto a copy of the app built just above, hence the order.
+swiftc src/ComboTracker.swift src/UpdateChecker.swift tests/main.swift -o build/LogicTests
+SHIFT_SWITCH_APP="$PWD/$APP" build/LogicTests
 
 echo "Built $PWD/$APP ($(lipo -archs "$APP/Contents/MacOS/ShiftSwitch"))"

@@ -4,5 +4,8 @@ dist/
 ShiftSwitch.app/
 Resources/AppIcon.iconset/
 
+# The previous version, kept by the updater until the new one has started
+.ShiftSwitch-update-*/
+
 # macOS
 .DS_Store

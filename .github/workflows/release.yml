@@ -11,7 +11,10 @@ permissions:
 jobs:
   release:
     name: Build and publish
-    runs-on: macos-latest
+    # Not macos-latest: that is the arm64 pool, where GitHub itself warns about capacity and
+    # a job can be dropped after 15 minutes without a single step. The universal binary is
+    # cross-compiled on an Intel runner just as well.
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v5
         with:

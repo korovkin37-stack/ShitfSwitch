@@ -12,6 +12,8 @@ struct Settings {
         static let shortcut = "shortcut"
         static let showsBadge = "showsBadge"
         static let launchAtLoginDecided = "launchAtLoginDecided"
+        /// What 1.0.0 called the flag before it gained its "decided" meaning.
+        static let legacyLaunchAtLogin = "didEnableLaunchAtLogin"
     }
 
     static func load(from defaults: UserDefaults = .standard) -> Settings {
@@ -20,7 +22,10 @@ struct Settings {
             // A shortcut of fewer than two keys would fire on every lone ⌘ — fall back to the default.
             shortcut: stored.count >= ShortcutRecorder.minimumKeyCount ? stored : .defaultShortcut,
             showsBadge: defaults.object(forKey: Key.showsBadge) as? Bool ?? true,
-            launchAtLoginDecided: defaults.bool(forKey: Key.launchAtLoginDecided)
+            // 1.0.0 kept the decision under another key: an upgrader who turned launch at
+            // login off in the menu keeps that choice instead of being registered again.
+            launchAtLoginDecided: defaults.object(forKey: Key.launchAtLoginDecided) as? Bool
+                ?? defaults.bool(forKey: Key.legacyLaunchAtLogin)
         )
     }
 
